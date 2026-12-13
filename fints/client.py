@@ -186,6 +186,10 @@ class FinTS3Client:
         self.bpd_version = 0
         self.bpa = None
         self.bpd = SegmentSequence()
+        # Banks sometimes change their BPD (e.g. adding HIVPPS for Verification
+        # of Payee) without bumping bpd_version, so cached BPD is re-fetched once
+        # per client session instead of being trusted blindly.
+        self.bpd_refreshed = False
         self.upd_version = 0
         self.upa = None
         self.upd = SegmentSequence()
@@ -213,6 +217,7 @@ class FinTS3Client:
         if bpa:
             self.bpa = bpa
             self.bpd_version = bpa.bpd_version
+            self.bpd_refreshed = True
             self.bpd = SegmentSequence(
                 message.find_segments(
                     callback=lambda m: len(m.header.type) == 6 and m.header.type[1] == 'I' and m.header.type[5] == 'S'

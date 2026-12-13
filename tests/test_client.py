@@ -1,5 +1,6 @@
 from fints.client import FinTS3PinTanClient, TransactionResponse, NeedTANResponse, ResponseStatus, NeedRetryResponse, FinTSOperations
 from fints.exceptions import FinTSClientPINError, FinTSClientTemporaryAuthError
+from fints.types import SegmentSequence
 from decimal import Decimal
 import datetime
 import pytest
@@ -174,6 +175,27 @@ def test_resume(fints_client, fints_server):
     with fints_client.resume_dialog(d_data):
         assert dialog_id == fints_client._standing_dialog.dialog_id
         assert fints_client.bpd_version == 78
+
+
+def test_cached_bpd_refreshed_even_if_version_unchanged(fints_client, fints_server):
+    with fints_client:
+        pass
+    c_data = fints_client.deconstruct(including_private=True)
+
+    client = FinTS3PinTanClient(
+        '12345678',
+        'test1',
+        '1234',
+        fints_server,
+        from_data=c_data,
+        product_id="TEST-123", product_version="1.2.3",
+    )
+    # Simulate a bank that changed its BPD without bumping bpd_version.
+    client.bpd = SegmentSequence()
+    assert client.bpd_version == 78
+
+    with client:
+        assert client.bpd.find_segment_first('HIPINS')
 
 
 def test_transfer_1step(fints_client):

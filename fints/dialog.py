@@ -63,7 +63,7 @@ class FinTSDialog:
                     SystemIDStatus.ID_NECESSARY if self.client.customer_id != CUSTOMER_ID_ANONYMOUS else SystemIDStatus.ID_UNNECESSARY
                 ),
                 HKVVB3(
-                    self.client.bpd_version,
+                    self.client.bpd_version if self.client.bpd_refreshed else 0,
                     self.client.upd_version,
                     Language2.DE,
                     self.client.product_name,

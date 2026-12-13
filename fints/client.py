@@ -1658,6 +1658,18 @@ class FinTS3PinTanClient(FinTS3Client):
                             decoupled,
                             hivpp,
                         )
+
+                # A VoP-only reply (e.g. Consorsbank: just 0025 "Keine
+                # Namensabweichung") means the order was checked but neither
+                # executed nor sent to TAN; it must be authorized via HKVPA.
+                if hivpp is not None and not any(
+                    resp.code in ('0010', '0020') for resp in response.responses(command_seg)
+                ):
+                    return NeedVOPResponse(
+                        vop_result=hivpp,
+                        command_seg=command_seg,
+                        resume_method=resume_func,
+                    )
             else:
                 response = dialog.send(command_seg)
 

@@ -17,16 +17,18 @@ def fints_client(fints_server):
     )
 
 
-@pytest.mark.parametrize('result_code, confirmation_required, polled', [
-    ('RCVC', False, False),
-    ('RCVC', True, False),
-    ('RCVC', False, True),
-    ('RVNM', False, False),
-    ('RVMC', False, False),
-    ('RVNA', False, False),
+@pytest.mark.parametrize('result_code, confirmation_required, polled, vop_only', [
+    ('RCVC', False, False, False),
+    ('RCVC', True, False, False),
+    ('RCVC', False, True, False),
+    ('RVNM', False, False, False),
+    ('RVMC', False, False, False),
+    ('RVNA', False, False, False),
+    # Consorsbank: full match answered only with 0025, no TAN challenge yet.
+    ('RCVC', False, False, True),
 ])
 def test_vop_full_match_keeps_existing_tan_challenge(
-    monkeypatch, result_code, confirmation_required, polled
+    monkeypatch, result_code, confirmation_required, polled, vop_only
 ):
     from types import SimpleNamespace
     from fints.client import HIVPP1, NeedVOPResponse
@@ -41,7 +43,7 @@ def test_vop_full_match_keeps_existing_tan_challenge(
         vop_id=None, polling_id=b'poll-id', wait_for_seconds=1,
         vop_single_result=SimpleNamespace(result='PDNG'),
     ) if polled else final_vop
-    codes = ['3040'] if polled else ['3945'] if confirmation_required else ['3955']
+    codes = ['3040'] if polled else ['3945'] if confirmation_required else ['0025'] if vop_only else ['3955']
     replies = [SimpleNamespace(code=code, parameters=['cursor']) for code in codes]
 
     class Reply:
@@ -82,7 +84,7 @@ def test_vop_full_match_keeps_existing_tan_challenge(
 
     response = client._send_pay_with_possible_retry(dialog, command, lambda *args: None)
 
-    if result_code == 'RCVC' and not confirmation_required and not polled:
+    if result_code == 'RCVC' and not confirmation_required and not polled and not vop_only:
         assert isinstance(response, NeedTANResponse)
         assert response.decoupled is True
         assert response.vop_result is final_vop

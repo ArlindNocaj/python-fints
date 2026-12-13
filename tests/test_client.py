@@ -94,6 +94,59 @@ def test_vop_full_match_keeps_existing_tan_challenge(
     assert dialog.calls == (2 if polled else 1)
 
 
+@pytest.mark.parametrize('bank_code, consors', [('76030080', True), ('12345678', False)])
+def test_vop_approval_segment_order_and_polling(bank_code, consors):
+    from types import SimpleNamespace
+    from fints.client import NeedVOPResponse
+    from fints.formals import BankIdentifier
+    from fints.segments.auth import HKTAN7, HKVPA1
+
+    command = SimpleNamespace(header=SimpleNamespace(type='HKCCS'))
+    vop = SimpleNamespace(vop_id=b'vop-id', vop_single_result=SimpleNamespace(result='RCVC'))
+    sent = []
+
+    class Reply:
+        def responses(self, segment):
+            codes = ['0030', '3955'] if segment is command else []
+            return [SimpleNamespace(code=code) for code in codes]
+
+        def find_segment_first(self, kind, throw=False):
+            return SimpleNamespace(task_reference='ref', challenge='Freigabe in der App')
+
+        def find_segments(self, kinds):
+            return []
+
+    class Dialog:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def send(self, *segments):
+            sent.append(segments)
+            return Reply()
+
+    client = FinTS3PinTanClient.__new__(FinTS3PinTanClient)
+    client.bank_identifier = BankIdentifier(country_identifier='280', bank_code=bank_code)
+    client._get_dialog = lambda: Dialog()
+    client._get_tan_segment = lambda *args: HKTAN7(tan_process=args[1])
+    client.is_challenge_structured = lambda: False
+    client._continue = lambda *args: 'done'
+
+    response = client.approve_vop_response(
+        NeedVOPResponse(vop_result=vop, command_seg=command, resume_method='_continue')
+    )
+
+    types = [type(seg) if seg is not command else 'order' for seg in sent[0]]
+    assert types == ([HKTAN7, HKVPA1, 'order'] if consors else [HKVPA1, 'order', HKTAN7])
+    assert isinstance(response, NeedTANResponse)
+    assert response.decoupled is True
+
+    client.send_tan(response, '')
+    assert [type(seg) for seg in sent[1]] == ([HKTAN7] if consors else [HKVPA1, HKTAN7])
+
+
 def test_get_sepa_accounts(fints_client):
     with fints_client:
         accounts = fints_client.get_sepa_accounts()

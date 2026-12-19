@@ -7,7 +7,7 @@ from .exceptions import *
 from .formals import CUSTOMER_ID_ANONYMOUS, Language2, SystemIDStatus
 from .message import FinTSCustomerMessage, MessageDirection
 from .segments.auth import HKIDN2, HKVVB3
-from .segments.dialog import HKEND1
+from .segments.dialog import HIRMG2, HIRMS2, HKEND1
 from .segments.message import HNHBK3, HNHBS1
 from .utils import compress_datablob, decompress_datablob
 
@@ -83,6 +83,14 @@ class FinTSDialog:
             try:
                 self.open = True
                 retval = self.send(*segments, internal_send=True)
+
+                # A second message in an aborted dialog masks the login error with 9010.
+                errors = [r for seg in retval.find_segments((HIRMG2, HIRMS2))
+                          for r in seg.responses if r.code.startswith('9')]
+                if any(r.code == '9800' for r in errors):
+                    raise FinTSClientError("Dialog initialization aborted: " + "; ".join(
+                        f"{r.code}: {r.text}" for r in errors
+                    ))
 
                 if tan_seg:
                     # Some banks (e.g. Consorsbank) attach the login-SCA

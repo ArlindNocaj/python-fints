@@ -197,6 +197,26 @@ def test_vop_approval_segment_order_and_polling(bank_code, consors):
     assert [type(seg) for seg in sent[1]] == ([HKTAN7] if consors else [HKVPA1, HKTAN7])
 
 
+def test_aborted_login_stops_before_next_request(fints_client, monkeypatch):
+    from fints.dialog import FinTSDialog
+    from fints.exceptions import FinTSClientError
+    from fints.message import FinTSInstituteMessage
+
+    def aborted_login(message):
+        assert message.segments[0].message_number == 1
+        return FinTSInstituteMessage(segments=(
+            b"HNHBK:1:3+000000000000+300+0+1'"
+            b"HIRMG:2:2+9800::Dialog abgebrochen.+9000::Interner Verarbeitungsfehler.'"
+            b"HNHBS:3:1+1'"
+        ))
+
+    monkeypatch.setattr(fints_client.connection, 'send', aborted_login)
+    dialog = FinTSDialog(fints_client)
+    with pytest.raises(FinTSClientError, match='9800.*9000'):
+        dialog.init()
+    assert not dialog.open
+
+
 def test_get_sepa_accounts(fints_client):
     with fints_client:
         accounts = fints_client.get_sepa_accounts()

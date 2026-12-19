@@ -94,6 +94,56 @@ def test_vop_full_match_keeps_existing_tan_challenge(
     assert dialog.calls == (2 if polled else 1)
 
 
+@pytest.mark.parametrize('command_codes, expected', [
+    # Bank skipped VoP and went straight to decoupled approval.
+    (['0030', '3955'], 'tan'),
+    # Bank rejected the order: its codes must reach the caller.
+    (['9050'], 'resume'),
+])
+def test_missing_hivpp_falls_through(command_codes, expected):
+    from types import SimpleNamespace
+    from fints.client import HIVPP1
+
+    command = SimpleNamespace(header=SimpleNamespace(type='HKCCS'))
+    tan = object()
+    replies = [SimpleNamespace(code=code, parameters=[]) for code in command_codes]
+
+    class Reply:
+        def find_segment_first(self, kind, throw=False):
+            if kind is HIVPP1:
+                assert not throw
+                return None
+            return SimpleNamespace(challenge='Approve in the app')
+
+        def responses(self, segment):
+            return replies if segment is command else []
+
+    class Dialog:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def send(self, *segments):
+            return Reply()
+
+    client = FinTS3PinTanClient.__new__(FinTS3PinTanClient)
+    client._find_vop_format_for_segment = lambda command: 'sepade.pain.002.001.10.xsd'
+    client._need_twostep_tan_for_segment = lambda command: True
+    client._get_tan_segment = lambda *args: tan
+    client.is_challenge_structured = lambda: False
+
+    response = client._send_pay_with_possible_retry(dialog=Dialog(), command_seg=command, resume_func=lambda *args: 'resumed')
+
+    if expected == 'tan':
+        assert isinstance(response, NeedTANResponse)
+        assert response.decoupled is True
+        assert response.vop_result is None
+    else:
+        assert response == 'resumed'
+
+
 @pytest.mark.parametrize('bank_code, consors', [('76030080', True), ('12345678', False)])
 def test_vop_approval_segment_order_and_polling(bank_code, consors):
     from types import SimpleNamespace

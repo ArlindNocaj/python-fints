@@ -1568,9 +1568,11 @@ class FinTS3PinTanClient(FinTS3Client):
 
                 response = dialog.send(*segments)
 
-                if vop_standard:
-                    hivpp = response.find_segment_first(HIVPP1, throw=True)
-
+                # Without HIVPP (e.g. the bank skipped VoP or rejected the
+                # order with 9xxx) fall through to the regular TAN/error
+                # handling so the bank's codes are not hidden.
+                hivpp = response.find_segment_first(HIVPP1) if vop_standard else None
+                if hivpp is not None:
                     # Check if VOP polling is required: HIVPP has no vop_id but has polling_id
                     vop_polled = not hivpp.vop_id and bool(hivpp.polling_id)
                     if vop_polled:
@@ -1623,8 +1625,6 @@ class FinTS3PinTanClient(FinTS3Client):
                             command_seg=command_seg,
                             resume_method=resume_func,
                         )
-                else:
-                    hivpp = None
 
                 for resp in response.responses(tan_seg):
                     if resp.code in ('0030', '3955'):
@@ -1643,7 +1643,7 @@ class FinTS3PinTanClient(FinTS3Client):
                             hivpp,
                         )
                     if resp.code.startswith('9'):
-                        raise Exception("Error response: {!r}".format(response))
+                        raise FinTSClientError("Error response: {!r}".format(response))
 
                 # Some banks (e.g. Consorsbank) attach the 0030 TAN-required
                 # response to the command segment (HKCCS) rather than the
